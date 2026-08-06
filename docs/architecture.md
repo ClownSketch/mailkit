@@ -65,7 +65,7 @@ stateDiagram-v2
 2. 每轮只执行一次 UID 扫描，再按 `BatchSize` 精确抓取邮件内容。
 3. `commit` 和 `skip` 成功保存游标后才继续下一封。
 4. `retry` 不保存游标，并在 `RetryDelay` 后重新扫描当前邮件。
-5. UIDValidity 改变时沿用首次上线策略：默认从新命名空间最新 UID 之后监听，开启历史回放时从头读取。
+5. UIDValidity 改变时沿用首次上线策略：默认从新命名空间最新 UID 之后接收，开启历史回放时从头读取。
 6. 同一 UIDValidity 下，`CursorStore` 必须拒绝 LastUID 倒退。
 
 生产环境必须结合分布式账号租约，防止多个节点同时消费同一邮箱。MailKit 不内置 Redis 或数据库租约，避免强制绑定基础设施。
@@ -78,11 +78,11 @@ stateDiagram-v2
 - 业务成功且游标成功：正常进入下一封。
 - 业务成功但游标保存失败：会重放当前邮件。
 
-主项目应先用稳定键写入幂等记录，再返回 `commit`。对于支付邮件，不能只使用 Message-ID；建议使用邮箱账号、UIDValidity、UID 与业务流水号共同校验。
+主项目应先用稳定键写入幂等记录，再返回 `commit`。不能只依赖 Message-ID；建议使用邮箱账号、UIDValidity、UID 与调用方业务键共同校验。
 
 ## 6. 事件通道
 
-`Hub.Events()` 用于状态展示、日志和指标。事件发送不阻塞邮箱处理；缓冲满时覆盖最旧事件，并通过 `DroppedEvents()` 暴露丢弃数量。
+`MessageHandler.Handle()` 是邮件正文的唯一交付入口，游标只根据处理器返回的 `ProcessResult` 推进。`Hub.Events()` 仅复制账号状态和处理结果供页面、日志及指标观测；缓冲满时覆盖最旧观测副本，并通过 `DroppedEvents()` 暴露数量，不影响正文交付和游标状态。
 
 事件通道不提供持久化、确认和重放，不能代替消息队列。
 

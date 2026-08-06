@@ -404,7 +404,7 @@ func TestHubUpdateRestartsOnlineAccount(t *testing.T) {
 		opens, _ := factory.snapshot()
 		return opens == 1
 	})
-	config.Mailbox = "Payments"
+	config.Mailbox = "Archive"
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := hub.Update(ctx, config); err != nil {
@@ -412,7 +412,7 @@ func TestHubUpdateRestartsOnlineAccount(t *testing.T) {
 	}
 	waitForCondition(t, func() bool {
 		opens, configs := factory.snapshot()
-		return opens == 2 && configs[1].Mailbox == "Payments"
+		return opens == 2 && configs[1].Mailbox == "Archive"
 	})
 	status, ok := hub.Status(config.ID)
 	if !ok || status.Generation != 2 || !status.DesiredOnline {
@@ -598,7 +598,7 @@ func TestHubRemoveKeepsExternalCursor(t *testing.T) {
 	}
 }
 
-// TestHubEventBufferNeverBlocks 验证事件消费者停滞时覆盖旧事件而不阻塞业务。
+// TestHubEventBufferNeverBlocks 验证观测消费者停滞时不会阻塞 Hub 运行。
 func TestHubEventBufferNeverBlocks(t *testing.T) {
 	hub, err := newHub(HubConfig{
 		Handler:     MessageHandlerFunc(func(context.Context, ReceivedMessage) ProcessResult { return CommitMessage() }),
@@ -616,6 +616,50 @@ func TestHubEventBufferNeverBlocks(t *testing.T) {
 		t.Fatalf("dropped events = %d, want 9", hub.DroppedEvents())
 	}
 	if err := hub.Close(context.Background()); err != nil {
+		t.Fatalf("close hub: %v", err)
+	}
+}
+
+// TestHubDroppedObservationsDoNotDropMessages 验证观测副本被覆盖不会影响邮件正文交付和游标提交。
+func TestHubDroppedObservationsDoNotDropMessages(t *testing.T) {
+	mailbox := newFakeMonitoredMailbox(12,
+		ReceivedMessage{UID: 1, MessageID: "message-1"},
+		ReceivedMessage{UID: 2, MessageID: "message-2"},
+		ReceivedMessage{UID: 3, MessageID: "message-3"},
+	)
+	factory := &fakeMailboxFactory{openFunc: func(MailboxConfig) (monitoredMailbox, error) {
+		return mailbox, nil
+	}}
+	var handled atomic.Int32
+	hub, err := newHub(HubConfig{
+		Handler: MessageHandlerFunc(func(context.Context, ReceivedMessage) ProcessResult {
+			handled.Add(1)
+			return CommitMessage()
+		}),
+		CursorStore: NewMemoryCursorStore(),
+		EventBuffer: 1,
+	}, factory)
+	if err != nil {
+		t.Fatalf("new hub: %v", err)
+	}
+	config := testAccountConfig("account-observation")
+	if err = hub.Register(config); err != nil {
+		t.Fatalf("register account: %v", err)
+	}
+	if err = hub.Online(context.Background(), config.ID); err != nil {
+		t.Fatalf("online account: %v", err)
+	}
+	waitForCondition(t, func() bool {
+		status, found := hub.Status(config.ID)
+		return found && status.Cursor.LastUID == 3
+	})
+	if handled.Load() != 3 {
+		t.Fatalf("handled messages = %d, want 3", handled.Load())
+	}
+	if hub.DroppedEvents() == 0 {
+		t.Fatal("expected observation copies to be overwritten")
+	}
+	if err = hub.Close(context.Background()); err != nil {
 		t.Fatalf("close hub: %v", err)
 	}
 }

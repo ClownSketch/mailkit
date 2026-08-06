@@ -69,7 +69,7 @@ func newTestSMTPSTARTTLSServer(t *testing.T) *testSMTPServer {
 	}, true)
 }
 
-// startTestSMTPServer 使用给定监听器和 TLS 能力启动测试 SMTP 服务。
+// startTestSMTPServer 使用给定网络端点和 TLS 能力启动测试 SMTP 服务。
 func startTestSMTPServer(listener net.Listener, tlsConfig *tls.Config, startTLS bool) *testSMTPServer {
 	server := &testSMTPServer{
 		listener:  listener,

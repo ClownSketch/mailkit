@@ -30,7 +30,7 @@ MailKit 的进程内 generation 只能防止本节点旧会话覆盖新状态，
 ## 4. CursorStore
 
 - 持久化 `AccountID`、`Mailbox`、`UIDValidity`、`LastUID` 和 `UpdatedAt`。
-- 明确首次接入策略：默认只监听上线后的新邮件；历史迁移任务才开启 `ReplayHistory`。
+- 明确首次接入策略：默认只接收上线后的新邮件；历史迁移任务才开启 `ReplayHistory`。
 - 同一 UIDValidity 下使用条件更新，拒绝 LastUID 倒退。
 - UIDValidity 变化时允许原子切换到新命名空间并重置 LastUID。
 - 游标库暂时不可用时返回错误，不要伪装保存成功。
@@ -57,12 +57,12 @@ MailKit 的进程内 generation 只能防止本节点旧会话覆盖新状态，
 
 - 默认保持 `MaxAttempts=1`。
 - 只有业务可以接受重复邮件时才增加尝试次数。
-- 对验证码、财务通知等邮件，主项目保存稳定 MessageID 和发送记录。
+- 对验证码、账号提醒等邮件，主项目保存稳定 MessageID 和发送记录。
 - SMTP 返回模糊网络错误时，以发送记录和业务幂等为准，不假定服务端未接收。
 
 ## 8. 观测和关闭
 
-- 消费 `Hub.Events()` 用于日志和状态展示，并监控 `DroppedEvents()`。
+- 按需消费 `Hub.Events()` 展示账号状态和处理结果，并监控 `DroppedEvents()`；该通道只承载观测副本，不参与邮件正文交付和游标提交。
 - 定时读取 `Hub.List()` 和 `Sender.Stats()` 生成运行指标。
 - `fault` 状态通常表示认证、配置或协议错误，需要人工或配置更新。
 - 对 `LastError`、重连次数、retry 数量和游标停滞设置告警。

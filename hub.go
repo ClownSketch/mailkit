@@ -27,7 +27,7 @@ const (
 	AccountStateOffline AccountState = "offline"
 	// AccountStateConnecting 表示账号正在建立和认证连接。
 	AccountStateConnecting AccountState = "connecting"
-	// AccountStateOnline 表示账号正在监听邮件。
+	// AccountStateOnline 表示账号正在接收邮件。
 	AccountStateOnline AccountState = "online"
 	// AccountStateReconnecting 表示账号正在恢复临时故障。
 	AccountStateReconnecting AccountState = "reconnecting"
@@ -131,8 +131,8 @@ type AccountConfig struct {
 	Auth              Auth            // Auth 是 IMAP 认证信息。
 	TLSConfig         *tls.Config     // TLSConfig 是可选的自定义 TLS 配置。
 	DialContext       DialContextFunc // DialContext 是可选的自定义网络拨号函数。
-	Mailbox           string          // Mailbox 是监听目录，空值使用 INBOX。
-	Query             SearchQuery     // Query 是每轮监听都要应用的业务无关过滤条件。
+	Mailbox           string          // Mailbox 是接收目录，空值使用 INBOX。
+	Query             SearchQuery     // Query 是每轮接收都要应用的通用过滤条件。
 	PreferIMAPIdle    bool            // PreferIMAPIdle 表示优先使用 IMAP IDLE。
 	PollInterval      time.Duration   // PollInterval 是 IDLE 不可用或关闭时的轮询周期。
 	IdleRefresh       time.Duration   // IdleRefresh 是主动重启 IDLE 命令的周期。
@@ -269,7 +269,7 @@ type AccountStatus struct {
 type HubConfig struct {
 	Handler     MessageHandler // Handler 处理按账号和 UID 排序的邮件。
 	CursorStore CursorStore    // CursorStore 保存已经提交的邮件进度。
-	EventBuffer int            // EventBuffer 是非阻塞事件通道容量。
+	EventBuffer int            // EventBuffer 是运行观测副本的通道容量，不参与邮件交付。
 }
 
 // mailboxUIDScan 保存一次轻量 UID 扫描结果。
@@ -393,7 +393,7 @@ func (h *Hub) Register(config AccountConfig) error {
 	return nil
 }
 
-// Online 启动指定账号的独立监听会话。
+// Online 启动指定账号的独立接收会话。
 func (h *Hub) Online(ctx context.Context, accountID string) error {
 	for {
 		// 持有 Hub 读锁直到会话登记完成，防止 Close 漏掉刚启动的账号。
@@ -442,7 +442,7 @@ func (h *Hub) Online(ctx context.Context, accountID string) error {
 	}
 }
 
-// Offline 停止指定账号的监听会话并保留账号配置和游标。
+// Offline 停止指定账号的接收会话并保留账号配置和游标。
 func (h *Hub) Offline(ctx context.Context, accountID string) error {
 	account, err := h.account(accountID)
 	if err != nil {
@@ -536,12 +536,16 @@ func (h *Hub) List() []AccountStatus {
 	return result
 }
 
-// Events 返回只读运行事件通道。
+// Events 返回账号状态和处理结果的只读观测通道。
+// @description 该通道不承载邮件正文，不参与 MessageHandler 调用和游标提交
+// @return result <-chan Event 运行观测事件通道
 func (h *Hub) Events() <-chan Event {
 	return h.events
 }
 
-// DroppedEvents 返回事件消费者过慢时被覆盖的事件数量。
+// DroppedEvents 返回消费者过慢时被覆盖的观测副本数量。
+// @description 观测副本被覆盖不会影响邮件正文交付或游标推进
+// @return result uint64 被覆盖的观测副本数量
 func (h *Hub) DroppedEvents() uint64 {
 	return h.droppedEvents.Load()
 }
@@ -707,7 +711,7 @@ func (h *Hub) consumeAccount(
 	if !found {
 		cursor = Cursor{Key: key}
 		if !config.ReplayHistory {
-			// 首次上线默认只监听当前最新邮件之后的新邮件，避免意外回放整个邮箱。
+			// 首次上线默认只接收当前最新邮件之后的新邮件，避免意外回放整个邮箱。
 			query := config.Query
 			query.Mailbox = config.Mailbox
 			query.AfterUID = ^uint32(0)
@@ -966,7 +970,8 @@ func (h *Hub) updateCursor(account *managedAccount, cursor Cursor) {
 	account.mu.Unlock()
 }
 
-// emit 非阻塞发布事件；缓冲区满时覆盖最旧事件。
+// emit 非阻塞发布运行观测副本；缓冲区满时覆盖最旧副本。
+// @param event Event 账号状态或邮件处理结果副本
 func (h *Hub) emit(event Event) {
 	event.OccurredAt = time.Now()
 	select {

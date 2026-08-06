@@ -65,9 +65,9 @@ err := sender.Send(ctx, mailkit.OutgoingMessage{
 	From:      mailkit.Address{Name: "Operations", Email: "ops@example.com"},
 	To:        []mailkit.Address{{Email: "user@example.com"}},
 	CC:        []mailkit.Address{{Email: "audit@example.com"}},
-	Subject:   "Payment notice",
-	Text:      "Payment received.",
-	HTML:      "<p>Payment received.</p>",
+	Subject:   "Service notice",
+	Text:      "Your request has been received.",
+	HTML:      "<p>Your request has been received.</p>",
 	Attachments: []mailkit.Attachment{
 		mailkit.FileAttachment("receipt.pdf"),
 	},
@@ -124,7 +124,7 @@ err := sender.Close(ctx)
 ```go
 result, err := mailbox.Search(ctx, mailkit.SearchQuery{
 	AfterUID: 1200,
-	From:     "bank@example.com",
+	From:     "service@example.com",
 	Limit:    100,
 	Fetch: mailkit.FetchOptions{
 		IncludeBody:        true,
@@ -145,7 +145,7 @@ result, err := mailbox.Search(ctx, mailkit.SearchQuery{
 dialer := createApplicationProxyDialer()
 
 config := mailkit.MailboxConfig{
-	AccountID:   "finance-mailbox-01",
+	AccountID:   "support-mailbox-01",
 	Endpoint:    provider.IMAP,
 	Auth:        auth,
 	DialContext: dialer.DialContext,
@@ -172,7 +172,7 @@ hub, err := mailkit.NewHub(mailkit.HubConfig{
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `Mailbox` | `INBOX` | 监听目录 |
+| `Mailbox` | `INBOX` | 接收目录 |
 | `PollInterval` | 30 秒 | 轮询或 IDLE 回退间隔 |
 | `IdleRefresh` | 25 分钟 | 主动重启 IDLE 周期 |
 | `ConnectTimeout` | 15 秒 | IMAP 建连超时 |
@@ -185,7 +185,7 @@ hub, err := mailkit.NewHub(mailkit.HubConfig{
 | `Reconnect.Multiplier` | 2 | 指数退避倍数 |
 | `Reconnect.JitterFraction` | 0.2 | 重连随机抖动比例 |
 
-首次上线且 `CursorStore` 中没有游标时，默认从邮箱当前最新 UID 之后开始监听，防止接入一个旧邮箱时误放大量历史邮件。需要处理已有邮件时显式设置 `ReplayHistory=true`；已有游标始终优先按游标续跑。
+首次上线且 `CursorStore` 中没有游标时，默认从邮箱当前最新 UID 之后开始接收，防止接入一个旧邮箱时误放大量历史邮件。需要处理已有邮件时显式设置 `ReplayHistory=true`；已有游标始终优先按游标续跑。
 
 Hub 每轮只扫描一次匹配 UID，再按 `BatchSize` 抓取和处理邮件。`BatchSize` 控制单批正文和附件的内存压力，不会改变 UID 的顺序处理语义。
 `AccountConfig.Query.Limit` 不参与 Hub 批处理，托管模式统一使用 `BatchSize` 控制单批数量；`Limit` 仅用于直接调用 `Mailbox.Search`。
@@ -193,8 +193,8 @@ Hub 每轮只扫描一次匹配 UID，再按 `BatchSize` 抓取和处理邮件�
 ### 生命周期 API
 
 - `Register(config)`：注册但不连接。
-- `Online(ctx, accountID)`：启动监听，重复调用不会创建第二个会话。
-- `Offline(ctx, accountID)`：停止监听，保留配置和游标。
+- `Online(ctx, accountID)`：启动接收，重复调用不会创建第二个会话。
+- `Offline(ctx, accountID)`：停止接收，保留配置和游标。
 - `Update(ctx, config)`：更新配置；在线账号受控重启。
 - `Remove(ctx, accountID)`：停止并移除进程内配置，不删除外部游标。
 - `Status(accountID)`：读取单账号状态。
